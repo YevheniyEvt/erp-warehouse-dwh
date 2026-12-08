@@ -1,0 +1,180 @@
+version: 2
+
+models:
+  - name: dim_product
+    description: >
+      Вимір товарів
+      Зерно: Один рядок - один товар
+    columns:
+      - name: product_id
+        description: Унікальний індетифікатор
+        data_tests:
+          - unique
+          - not_null
+      - name: sku
+        description: Артикул товару
+      - name: product_name
+        description: Назва товару
+      - name: category
+        description: Категорія товару
+      - name: updated_at
+        description: Дата та час оновлення даних
+
+  - name: dim_warehouse
+    description: >
+      Вимір складів.
+      Зерно: один рядок = один склад.
+    columns:
+      - name: warehouse_id
+        description: Ідентифікатор складу, ключ для зв'язку з фактом.
+        data_tests:
+          - unique
+          - not_null
+      - name: warehouse_name
+        description: Назва складу.
+      - name: city
+        description: Місто розташування складу.
+  - name: dim_date
+    description: >
+      Вимір календаря. Генерується через generate_series від першого до
+      останнього дня рухів, тому містить і дні без рухів.
+      Зерно: один рядок = один календарний день.
+    columns:
+      - name: date_day
+        description: Календарна дата, ключ для зв'язку з фактом.
+        data_tests:
+          - unique
+          - not_null
+      - name: day_year
+        description: Рік.
+      - name: day_month
+        description: Номер місяця, 1-12.
+      - name: day_of_week
+        description: День тижня за ISO, 1 = понеділок, 7 = неділя.
+      - name: is_day_off
+        description: true для суботи й неділі.
+      - name: month_first_day
+        description: Перший день місяця; зручно для групування по місяцях.
+
+  - name: fct_stock_movements
+    description: >
+      Факт рухів товару по складах. Лише прийняті рядки зі stg_stock_movements.
+      Зерно: один рядок = один рух товару.
+    columns:
+      - name: movement_id
+        description: Ідентифікатор руху.
+        data_tests:
+          - unique
+          - not_null
+      - name: product_id
+        description: Товар, ключ на dim_product.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_id
+      - name: warehouse_id
+        description: Склад, ключ на dim_warehouse.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_warehouse')
+                field: warehouse_id
+      - name: movement_type
+        description: "Тип руху: in — надходження, out — списання."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['in', 'out']
+      - name: qty
+        description: Кількість без знаку, завжди додатна.
+      - name: signed_qty
+        description: >
+          Кількість зі знаком: плюс для надходження (in), мінус для списання
+          (out). sum(signed_qty) дає зміну залишку.
+      - name: unit_cost
+        description: Собівартість одиниці в гривнях на момент руху.
+      - name: date_day
+        description: День руху (moved_at без часу), ключ на dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: loaded_at
+        description: Час завантаження рядка в raw.
+
+  - name: rejected_movements
+    description: >
+      Відхилені рядки raw.stock_movements із причиною відхилення.
+      Разом із stg_stock_movements дає всі рядки raw.
+      Зерно: один рядок = один відхилений сирий рядок (дублі id тут можливі).
+    columns:
+      - name: movement_id
+        description: Ідентифікатор руху з raw; не унікальний через дублі.
+      - name: product_id
+        description: Товар як прийшов з raw (може не існувати).
+      - name: warehouse_id
+        description: Склад як прийшов з raw (може бути NULL).
+      - name: movement_type
+        description: "Тип руху: in або out."
+      - name: qty
+        description: Кількість як прийшла з raw (може бути від'ємною).
+      - name: unit_cost
+        description: Собівартість одиниці.
+      - name: moved_at
+        description: Час фізичного руху.
+      - name: loaded_at
+        description: Час завантаження в raw.
+      - name: reject_reason
+        description: Причина відхилення.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['dubl_defect', 'no_warehouse_id', 'negative_qty', 'wrong_product_id']
+
+  - name: mart_daily_stock
+    description: >
+      Вітрина залишків: сітка товар × склад × день, включно з днями без рухів.
+      Зерно: один рядок = один товар на одному складі за один день.
+    columns:
+      - name: date_day
+        description: День, ключ на dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: product_id
+        description: Товар, ключ на dim_product.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_id
+      - name: warehouse_id
+        description: Склад, ключ на dim_warehouse.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_warehouse')
+                field: warehouse_id
+      - name: qty_in
+        description: Надходження за день (0, якщо рухів не було).
+        data_tests:
+          - not_null
+      - name: qty_out
+        description: Списання за день (0, якщо рухів не було).
+        data_tests:
+          - not_null
+      - name: stock_end
+        description: Залишок на кінець дня, накопичувальна сума (qty_in - qty_out).
+        data_tests:
+          - not_null

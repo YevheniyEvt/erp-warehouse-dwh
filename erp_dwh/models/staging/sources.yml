@@ -1,0 +1,96 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Сирий шар ERP складу: дані як вони приходять із джерела, без PK і FK.
+      Заповнюється scripts/generate_raw.py. Дефекти (дублі, NULL, «висячі»
+      ключі, від'ємні qty) навмисні: тести тут лише попереджають (warn),
+      а чистка відбувається в staging-моделях.
+    schema: raw
+
+    tables:
+      - name: products
+        description: Довідник товарів, одна версія рядка на товар.
+        columns:
+          - name: id
+            description: Ідентифікатор товару (природний ключ).
+            data_tests:
+              - unique
+              - not_null
+          - name: sku
+            description: Артикул у форматі SKU-000001.
+            data_tests:
+              - not_null
+          - name: name
+            description: Назва товару.
+          - name: category
+            description: Товарна категорія (Електроінструмент, Кріплення тощо).
+          - name: updated_at
+            description: Час останньої зміни картки товару в ERP.
+
+      - name: warehouses
+        description: Довідник складів.
+        columns:
+          - name: id
+            description: Ідентифікатор складу.
+            data_tests:
+              - unique
+              - not_null
+          - name: name
+            description: Назва складу.
+          - name: city
+            description: Місто розташування складу.
+
+      - name: stock_movements
+        description: >
+          Рухи товару по складах (надходження і списання), 200 000 рядків за
+          12 місяців. Містить навмисні дефекти, тому тести з severity warn.
+        config:
+          loaded_at_field: loaded_at
+          freshness:
+            warn_after: { count: 24, period: hour }
+            error_after: { count: 72, period: hour }
+        columns:
+          - name: id
+            description: Ідентифікатор руху. Не унікальний через повні дублі рядків.
+            data_tests:
+              - unique:
+                  config:
+                    severity: warn
+              - not_null
+          - name: product_id
+            description: Товар; посилається на products.id (бувають неіснуючі).
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('raw', 'products')
+                    field: id
+                  config:
+                    severity: warn
+          - name: warehouse_id
+            description: Склад; посилається на warehouses.id (бувають NULL).
+            data_tests:
+              - not_null:
+                  config:
+                    severity: warn
+              - relationships:
+                  arguments:
+                    to: source('raw', 'warehouses')
+                    field: id
+          - name: movement_type
+            description: "Тип руху: in — надходження, out — списання."
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ['in', 'out']
+          - name: qty
+            description: Кількість одиниць, завжди додатна; напрям задає movement_type. Бувають від'ємні (дефект).
+          - name: unit_cost
+            description: Собівартість одиниці в гривнях, numeric(12,2).
+          - name: moved_at
+            description: Час фізичного руху на складі (бізнес-час події).
+          - name: loaded_at
+            description: Час завантаження рядка в raw (від 5 хв до 36 год після moved_at).

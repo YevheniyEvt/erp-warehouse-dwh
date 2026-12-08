@@ -1,0 +1,22 @@
+# Секрети
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# dbt
+erp_dwh/target/
+erp_dwh/dbt_packages/
+erp_dwh/logs/
+logs/
+.user.yml
+
+# Локальні налаштування Claude Code
+.claude/settings.local.json
+
+# Особистий навчальний план (не для репозиторію)
+study_plan/
