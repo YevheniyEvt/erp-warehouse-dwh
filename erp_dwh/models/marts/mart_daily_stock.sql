@@ -24,6 +24,7 @@ grid AS(
     FROM {{ref("dim_date")}} dd
     CROSS JOIN {{ref("dim_product")}} dp
     CROSS JOIN {{ref("dim_warehouse")}} dw
+    WHERE dp.is_current
 ),
 filled AS (
     SELECT

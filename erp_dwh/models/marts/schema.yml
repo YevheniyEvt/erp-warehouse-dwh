@@ -3,13 +3,17 @@ version: 2
 models:
   - name: dim_product
     description: >
-      Вимір товарів
-      Зерно: Один рядок - один товар
+      Вимір товарів (SCD2 на snapshot snap_products).
+      Зерно: один рядок = одна версія товару.
     columns:
-      - name: product_id
-        description: Унікальний індетифікатор
+      - name: product_sk
+        description: Ключ версії товару (dbt_scd_id зі snapshot), на нього посилається факт.
         data_tests:
           - unique
+          - not_null
+      - name: product_id
+        description: Id товару з ERP, повторюється в кожній версії.
+        data_tests:
           - not_null
       - name: sku
         description: Артикул товару
@@ -17,8 +21,12 @@ models:
         description: Назва товару
       - name: category
         description: Категорія товару
-      - name: updated_at
-        description: Дата та час оновлення даних
+      - name: valid_from
+        description: Початок дії версії (включно). У першої версії товару 1900-01-01, щоб рухи до першого snapshot знайшли версію.
+      - name: valid_to
+        description: Кінець дії версії (не включно, moved_at < valid_to). У поточної версії 9999-12-31.
+      - name: is_current
+        description: true, якщо версія поточна (valid_to = 9999-12-31).
 
   - name: dim_warehouse
     description: >
