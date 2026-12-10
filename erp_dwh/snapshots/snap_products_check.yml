@@ -1,0 +1,9 @@
+snapshots:
+  - name: snap_products_check
+    relation: source('raw', 'products')
+    description: Знімоки довідника товарів
+    config:
+      unique_key: id
+      strategy: check
+      check_cols: [category, name]
+      hard_deletes: invalidate
