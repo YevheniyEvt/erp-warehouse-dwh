@@ -82,6 +82,14 @@ models:
               arguments:
                 to: ref('dim_product')
                 field: product_id
+      - name: product_sk
+        description: Версія товару, ключ на dim_product.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_sk
       - name: warehouse_id
         description: Склад, ключ на dim_warehouse.
         data_tests:
@@ -104,6 +112,8 @@ models:
           (out). sum(signed_qty) дає зміну залишку.
       - name: unit_cost
         description: Собівартість одиниці в гривнях на момент руху.
+      - name: moved_at
+        description: Дата та час руху timestamps.
       - name: date_day
         description: День руху (moved_at без часу), ключ на dim_date.
         data_tests:
