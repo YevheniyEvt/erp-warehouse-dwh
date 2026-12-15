@@ -1,0 +1,157 @@
+# CI для dbt-проєкту: на кожен push у main і на кожен pull request у main
+# GitHub піднімає чисту віртуальну машину (runner), чисту базу PostgreSQL
+# і перевіряє проєкт двома незалежними job-ами:
+#   lint  — стиль SQL (sqlfluff);
+#   build — генерація raw-даних + dbt build (snapshot-и, моделі, тести).
+# У pull request build працює як slim CI: будує лише змінене і те, що від нього залежить.
+
+name: dbt CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}  # кнопка «Run workflow» для ручного запуску
+
+# Новий push у ту саму гілку скасовує ще не завершений старий запуск.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Спільні змінні для всіх job-ів. Їх читають profiles.yml (env_var) і generate_raw.py.
+# Пароль не секретний навмисно: база живе кілька хвилин усередині runner-а,
+# ззовні недоступна і містить лише синтетичні дані. Для справжньої бази
+# (прод, staging-сервер) пароль кладуть у Settings → Secrets і пишуть ${{ secrets.X }}.
+env:
+  POSTGRES_HOST: localhost
+  POSTGRES_PORT: "5432"
+  POSTGRES_USER: ci
+  POSTGRES_PASSWORD: ci
+  POSTGRES_DB: erp_dwh
+  DBT_SCHEMA: dbt_ci
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  lint:
+    name: lint (sqlfluff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # sqlfluff з dbt-templater компілює моделі, а dbt при цьому підключається до бази
+    # (перевіряє is_incremental()). Даних не треба, лише порожня база.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: erp_dwh
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d erp_dwh"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip  # кеш завантажених пакетів між запусками
+          cache-dependency-path: requirements*.txt  # ключ кешу — хеш цих файлів
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: sqlfluff lint
+        # --format github-annotation-native: помилки з'являються прямо на рядках коду у вкладці PR «Files changed».
+        run: sqlfluff lint erp_dwh/models erp_dwh/tests --format github-annotation-native
+
+  build:
+    name: dbt build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: erp_dwh
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d erp_dwh"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    defaults:
+      run:
+        working-directory: erp_dwh  # тут dbt_project.yml і profiles.yml
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r ../requirements.txt
+
+      - name: Generate raw data
+        run: python ../scripts/generate_raw.py
+
+      - name: dbt deps
+        run: dbt deps
+
+      # ---------- slim CI (лише в pull request) ----------
+      # Щоб знайти «змінене», dbt порівнює два manifest.json: гілки PR і main.
+      # Manifest main отримуємо так: окремо дістаємо код main і робимо dbt parse
+      # (parse лише читає проєкт, нічого не будує в базі).
+      - name: Checkout main (base state)
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: base
+
+      - name: Build manifest for main
+        if: github.event_name == 'pull_request'
+        run: dbt parse --project-dir ../base/erp_dwh --profiles-dir ../base/erp_dwh --target-path "$GITHUB_WORKSPACE/base_state"
+
+      - name: Choose what to build
+        id: select
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            # @state:modified = змінені вузли + усі їхні нащадки + усі предки цих нащадків.
+            # Предки потрібні, бо база в CI порожня: mart_daily_stock не збудувати без fct_stock_movements.
+            # cautious: тест береться, лише якщо збудовані ВСІ моделі, на які він посилається.
+            ARGS="--select @state:modified --state $GITHUB_WORKSPACE/base_state --indirect-selection cautious"
+            echo "Slim CI: змінено відносно main ->"
+            dbt ls $ARGS --resource-type model --resource-type snapshot --resource-type test || true
+          else
+            ARGS=""
+            echo "Push у main: повний build"
+          fi
+          echo "args=$ARGS" >> "$GITHUB_OUTPUT"
+
+      - name: dbt build
+        run: dbt build ${{ steps.select.outputs.args }}
+
+      # Артефакти запуску: логи і manifest/run_results, щоб розібрати падіння.
+      - name: Upload dbt artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-artifacts
+          path: |
+            erp_dwh/target/manifest.json
+            erp_dwh/target/run_results.json
+            erp_dwh/logs/dbt.log
+          retention-days: 7
