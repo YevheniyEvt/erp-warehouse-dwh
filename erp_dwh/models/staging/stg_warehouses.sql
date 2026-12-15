@@ -1,6 +1,6 @@
 SELECT
-id AS warehouse_id,
-name AS warehouse_name,
-city
+    id AS warehouse_id,
+    name AS warehouse_name,
+    city
 FROM
-{{ source('raw', 'warehouses') }}
+    {{ source('raw', 'warehouses') }}

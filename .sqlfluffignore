@@ -1,0 +1,3 @@
+erp_dwh/target/
+erp_dwh/dbt_packages/
+erp_dwh/logs/

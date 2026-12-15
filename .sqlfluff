@@ -1,0 +1,38 @@
+# Конфіг лінтера SQL (sqlfluff). Запуск з кореня репозиторію:
+#   sqlfluff lint erp_dwh/models erp_dwh/tests
+#   sqlfluff fix  erp_dwh/models erp_dwh/tests   (виправляє автоматично)
+
+[sqlfluff]
+dialect = postgres
+# dbt-templater: перед перевіркою dbt компілює Jinja ({{ ref() }}, is_incremental())
+# у справжній SQL, тож лінтер бачить те саме, що піде в базу.
+templater = dbt
+max_line_length = 120
+# ST06 переставляє колонки (спершу прості, потім обчислення). Це змінює
+# порядок колонок у таблиці, а для incremental-моделі — і схему. Вимкнено свідомо.
+exclude_rules = ST06
+
+[sqlfluff:templater:dbt]
+project_dir = erp_dwh
+profiles_dir = erp_dwh
+
+[sqlfluff:indentation]
+tab_space_size = 4
+
+# Стиль проєкту: ключові слова, функції, NULL/TRUE — великими; імена — малими.
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = upper
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = upper
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = upper
+[sqlfluff:rules:capitalisation.identifiers]
+extended_capitalisation_policy = lower
+[sqlfluff:rules:capitalisation.types]
+extended_capitalisation_policy = upper
+
+# Аліаси таблиць і колонок — завжди через AS: `FROM dim_product AS dp`.
+[sqlfluff:rules:aliasing.table]
+aliasing = explicit
+[sqlfluff:rules:aliasing.column]
+aliasing = explicit

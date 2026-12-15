@@ -1,15 +1,16 @@
-WITH days_t AS ( 
-    SELECT generate_series(
-        (SELECT min(moved_at)::date FROM {{ ref("stg_stock_movements") }}),
-        (SELECT max(moved_at)::date FROM {{ ref("stg_stock_movements") }}),
-        interval '1 day'
-    )::date AS date_day
+WITH days_t AS (
+    SELECT GENERATE_SERIES(
+        (SELECT MIN(moved_at)::DATE FROM {{ ref("stg_stock_movements") }}),
+        (SELECT MAX(moved_at)::DATE FROM {{ ref("stg_stock_movements") }}),
+        INTERVAL '1 day'
+    )::DATE AS date_day
 )
+
 SELECT
     date_day,
-    extract(year from date_day) as day_year,
-    extract(month from date_day) as day_month,
-    extract(isodow from date_day) as  day_of_week,
-    extract(isodow from date_day) in (6, 7) as is_day_off,
-    date_trunc('month', date_day)::date as month_first_day
+    EXTRACT(YEAR FROM date_day) AS day_year,
+    EXTRACT(MONTH FROM date_day) AS day_month,
+    EXTRACT(ISODOW FROM date_day) AS day_of_week,
+    EXTRACT(ISODOW FROM date_day) IN (6, 7) AS is_day_off,
+    DATE_TRUNC('month', date_day)::DATE AS month_first_day
 FROM days_t
