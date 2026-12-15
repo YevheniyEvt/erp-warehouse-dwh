@@ -9,7 +9,7 @@ WITH movements AS (
         qty,
         CASE
             WHEN movement_type = 'in' THEN qty
-            WHEN movement_type = 'out' THEN -qty
+            WHEN movement_type = 'out' THEN qty
         END AS signed_qty,
         unit_cost,
         moved_at,
