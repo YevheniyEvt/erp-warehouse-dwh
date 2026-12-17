@@ -1,5 +1,7 @@
 # ERP Warehouse DWH
 
+[![dbt CI](https://github.com/YevheniyEvt/erp-warehouse-dwh/actions/workflows/dbt.yml/badge.svg)](https://github.com/YevheniyEvt/erp-warehouse-dwh/actions/workflows/dbt.yml)
+
 Навчальний проєкт зі сховища даних: з рухів товарів у ERP рахуємо **залишок кожного товару на кожному складі на кінець кожного дня**.
 
 Дані синтетичні: їх створює генератор, реальних даних ERP тут немає.
@@ -56,6 +58,21 @@ dbt build                           # моделі + тести
 ```powershell
 python ..\scripts\append_movements.py
 dbt build
+```
+
+## CI (GitHub Actions)
+
+Workflow `.github/workflows/dbt.yml` запускається на кожен push у `main` і на кожен pull request. Runner — чиста машина з власною PostgreSQL 16 (service container), тому перевірка не залежить від того, що є на локальному комп'ютері.
+
+- **lint:** `sqlfluff` з dbt-templater (конфіг `.sqlfluff`): ключові слова й функції великими, аліаси через `AS`, відступи 4 пробіли.
+- **build:** `generate_raw.py` → `dbt deps` → `dbt build` (snapshot-и, моделі, тести).
+- **Slim CI у pull request:** будується лише `@state:modified` — змінені моделі, їхні нащадки і предки нащадків. Стан `main` для порівняння: `dbt parse` коду `main` → `manifest.json`. Push у `main` завжди робить повний build.
+
+Локальна перевірка стилю перед комітом:
+
+```powershell
+pip install -r requirements-dev.txt
+sqlfluff lint erp_dwh/models erp_dwh/tests   # або sqlfluff fix …
 ```
 
 ## Дефекти в сирих даних

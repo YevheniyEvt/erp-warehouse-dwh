@@ -10,17 +10,18 @@ WITH movements AS (
         CASE
             WHEN movement_type = 'in' THEN qty
             WHEN movement_type = 'out' THEN -qty
-        END signed_qty,
+        END AS signed_qty,
         unit_cost,
         moved_at,
-        moved_at::DATE as date_day,
+        moved_at::DATE AS date_day,
         loaded_at
     FROM {{ ref("stg_stock_movements") }}
 
     {% if is_incremental() %}
-    WHERE loaded_at > (SELECT max(loaded_at) FROM {{ this }})
+        WHERE loaded_at > (SELECT MAX(fct.loaded_at) FROM {{ this }} AS fct)
     {% endif %}
 ),
+
 product_versions AS (
     SELECT
         product_sk,
@@ -29,10 +30,12 @@ product_versions AS (
         valid_to
     FROM {{ ref("dim_product") }}
 )
+
 SELECT
     movements.*,
     product_versions.product_sk
 FROM movements
 LEFT JOIN product_versions
-    ON movements.product_id = product_versions.product_id
-       AND (movements.moved_at >= product_versions.valid_from AND movements.moved_at < product_versions.valid_to)
+    ON
+        movements.product_id = product_versions.product_id
+        AND (movements.moved_at >= product_versions.valid_from AND movements.moved_at < product_versions.valid_to)
