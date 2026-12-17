@@ -153,7 +153,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ['dubl_defect', 'no_warehouse_id', 'negative_qty', 'wrong_product_id']
+                values: ['old_version', 'dubl_defect', 'no_warehouse_id', 'negative_qty', 'wrong_product_id']
 
   - name: mart_daily_stock
     description: >
